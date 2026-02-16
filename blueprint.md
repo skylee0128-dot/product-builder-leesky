@@ -10,6 +10,7 @@ This is a simple web application that generates random lottery numbers. The appl
 *   Display the generated numbers in a visually appealing way.
 *   A button to trigger the number generation.
 *   Responsive design for mobile and web.
+*   Google Analytics (gtag.js) integration for usage tracking.
 
 ## Project Structure
 
@@ -23,3 +24,4 @@ This is a simple web application that generates random lottery numbers. The appl
 1.  **Create `index.html`**: Set up the basic structure of the web page with a title, a container for the numbers, and a button.
 2.  **Create `style.css`**: Style the page elements to be visually appealing and responsive.
 3.  **Create `main.js`**: Implement the JavaScript logic to generate and display the lottery numbers when the button is clicked.
+4.  **Integrate Google Analytics**: Add gtag.js to `index.html` for tracking.
