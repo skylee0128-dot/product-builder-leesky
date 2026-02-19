@@ -1,124 +1,147 @@
-const pdfjsLib = globalThis.pdfjsLib;
-if (pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.worker.min.mjs';
-}
+(() => {
+  const STORAGE_KEYS = {
+    session: 'meddoc_session',
+    cases: 'meddoc_cases',
+    currentCase: 'meddoc_current_case'
+  };
 
-document.addEventListener('DOMContentLoaded', () => {
-  const input = document.getElementById('contract-input');
-  const fileInput = document.getElementById('file-input');
-  const fileStatus = document.getElementById('file-status');
+  const DEMO_PASSWORD = 'demo1234';
 
-  const analyzeBtn = document.getElementById('analyze-btn');
-  const aiAnalyzeBtn = document.getElementById('ai-analyze-btn');
-  const downloadReportBtn = document.getElementById('download-report-btn');
-  const sampleBtn = document.getElementById('sample-btn');
-  const clearBtn = document.getElementById('clear-btn');
+  const playbooks = {
+    noncovered: [
+      '단위(won/thousand_won) 혼재 탐지',
+      '가격 음수/0 탐지',
+      '코드/명 누락 탐지',
+      '기간 누락 탐지',
+      '항목 중복 탐지'
+    ],
+    consent: [
+      '위험/대안/사후관리 섹션 누락 탐지',
+      '전문용어 과다 시 쉬운 말 재작성',
+      '설명기록 문장 구조화'
+    ],
+    contract: [
+      '자동갱신/위약금/관할/손해배상/책임제한 신호 탐지',
+      '데이터소유권/재위탁/사고통지 기한 신호 탐지',
+      '협상 질문/대체 문구 생성'
+    ]
+  };
 
-  const riskList = document.getElementById('risk-list');
-  const checklist = document.getElementById('checklist');
+  const els = {
+    loginView: document.getElementById('login-view'),
+    appView: document.getElementById('app-view'),
+    demoPassword: document.getElementById('demo-password'),
+    loginBtn: document.getElementById('login-btn'),
+    loginMsg: document.getElementById('login-msg'),
 
-  const scoreValue = document.getElementById('score-value');
-  const scoreLabel = document.getElementById('score-label');
-  const scoreMeter = document.getElementById('score-meter');
-  const scoreSummary = document.getElementById('score-summary');
+    moduleType: document.getElementById('module-type'),
+    facilityType: document.getElementById('facility-type'),
+    caseTitle: document.getElementById('case-title'),
+    ncYear: document.getElementById('nc-year'),
+    ncMonth: document.getElementById('nc-month'),
+    ncItems: document.getElementById('nc-items'),
+    consentProcedure: document.getElementById('consent-procedure'),
+    consentNote: document.getElementById('consent-note'),
+    consentCost: document.getElementById('consent-cost'),
+    contractText: document.getElementById('contract-text'),
+    uploadFile: document.getElementById('upload-file'),
 
-  const openaiKey = document.getElementById('openai-key');
-  const openaiModel = document.getElementById('openai-model');
-  const aiResult = document.getElementById('ai-result');
-  const reportPrint = document.getElementById('report-print');
+    moduleNoncovered: document.getElementById('module-noncovered'),
+    moduleConsent: document.getElementById('module-consent'),
+    moduleContract: document.getElementById('module-contract'),
 
-  let latestAnalysis = null;
-  let uploadedImage = null;
+    createCaseBtn: document.getElementById('create-case-btn'),
+    logoutBtn: document.getElementById('logout-btn'),
+    sampleBtn: document.getElementById('sample-btn'),
+    formMsg: document.getElementById('form-msg'),
 
-  const riskRules = [
-    {
-      id: 'unilateral_termination',
-      title: '일방 해지권',
-      severity: 'high',
-      points: 26,
-      patterns: [/갑\s*은\s*언제든지\s*해지/gi, /일방적으로\s*해지/gi, /상대방\s*동의\s*없이\s*해지/gi],
-      description: '한쪽만 해지 권한을 갖는 구조는 계약 안정성을 크게 낮출 수 있습니다.',
-      suggestion: '해지 사유를 상호 대칭적으로 정의하고 사전 통지 기간을 명시하세요.'
-    },
-    {
-      id: 'broad_indemnity',
-      title: '광범위한 손해배상 책임',
-      severity: 'high',
-      points: 24,
-      patterns: [/모든\s*손해를\s*배상/gi, /간접손해\s*포함\s*배상/gi, /무제한\s*손해배상/gi],
-      description: '손해배상 범위가 무제한이면 예측하기 어려운 재무 리스크가 발생합니다.',
-      suggestion: '배상 범위와 상한(예: 최근 12개월 지급액)을 설정하세요.'
-    },
-    {
-      id: 'liability_exclusion',
-      title: '상대방 면책 조항',
-      severity: 'high',
-      points: 22,
-      patterns: [/어떠한\s*책임도\s*지지\s*않/gi, /면책/gi, /일체\s*책임을\s*면함/gi],
-      description: '상대방 책임의 과도한 배제는 분쟁 시 실질적 구제를 어렵게 만듭니다.',
-      suggestion: '고의·중과실, 비밀유출, IP 침해 등은 면책 예외로 두세요.'
-    },
-    {
-      id: 'auto_renewal',
-      title: '자동 갱신',
-      severity: 'medium',
-      points: 14,
-      patterns: [/자동\s*갱신/gi, /별도\s*통지\s*없으면\s*연장/gi, /해지\s*통보\s*없을\s*경우\s*연장/gi],
-      description: '자동 갱신은 종료 타이밍을 놓치면 원치 않는 연장이 발생할 수 있습니다.',
-      suggestion: '갱신 거절 통지 기한(예: 만료 30일 전)을 명시하세요.'
-    },
-    {
-      id: 'ip_transfer',
-      title: '포괄적 지식재산권 이전',
-      severity: 'high',
-      points: 20,
-      patterns: [/지식재산권\s*일체를\s*이전/gi, /저작권\s*양도/gi, /영구적\s*사용권/gi],
-      description: '기존 자산까지 포함해 권리를 넘기는 문구일 수 있어 주의가 필요합니다.',
-      suggestion: '기존 IP와 산출물 IP를 분리하고 사용범위를 제한하세요.'
-    },
-    {
-      id: 'unfair_jurisdiction',
-      title: '불리한 관할 법원',
-      severity: 'medium',
-      points: 10,
-      patterns: [/전속\s*관할/gi, /관할\s*법원\s*은\s*.+지방법원/gi],
-      description: '원거리 전속 관할은 소송 비용과 시간 부담을 키울 수 있습니다.',
-      suggestion: '중립 관할 또는 상대적으로 접근 가능한 법원을 제안하세요.'
-    },
-    {
-      id: 'penalty',
-      title: '과도한 위약벌/지연배상',
-      severity: 'medium',
-      points: 13,
-      patterns: [/위약벌/gi, /지연손해금/gi, /계약금의\s*\d+%/gi],
-      description: '위약금 산정 기준이 높거나 불명확하면 부담이 커질 수 있습니다.',
-      suggestion: '위약금 상한, 산정 기준, 감액 가능성을 명시하세요.'
-    },
-    {
-      id: 'unlimited_confidentiality',
-      title: '과도한 비밀유지 의무',
-      severity: 'low',
-      points: 8,
-      patterns: [/영구적으로\s*비밀유지/gi, /모든\s*정보를\s*비밀/gi, /예외\s*없이\s*비밀유지/gi],
-      description: '예외 없는 비밀유지는 실무 이행이 어렵고 분쟁 포인트가 될 수 있습니다.',
-      suggestion: '공개정보/독자개발/법원 명령 등 예외 사유를 기재하세요.'
+    pipelineView: document.getElementById('pipeline-view'),
+    redactionView: document.getElementById('redaction-view'),
+    reportView: document.getElementById('report-view'),
+    redactionTbody: document.getElementById('redaction-tbody'),
+    proceedBtn: document.getElementById('proceed-btn'),
+
+    stepIngest: document.getElementById('step-ingest'),
+    stepRedact: document.getElementById('step-redact'),
+    stepAnalyze: document.getElementById('step-analyze'),
+    stepReport: document.getElementById('step-report'),
+
+    riskScore: document.getElementById('risk-score'),
+    issueCount: document.getElementById('issue-count'),
+    severityStat: document.getElementById('severity-stat'),
+    tabIssues: document.getElementById('tab-issues'),
+    tabChecklist: document.getElementById('tab-checklist'),
+    tabOutputs: document.getElementById('tab-outputs'),
+    tabAudit: document.getElementById('tab-audit'),
+    evidencePreview: document.getElementById('evidence-preview'),
+    exportBtn: document.getElementById('export-btn'),
+    copyChartBtn: document.getElementById('copy-chart-btn'),
+
+    casesTbody: document.getElementById('cases-tbody'),
+    refreshBtn: document.getElementById('refresh-btn')
+  };
+
+  const state = {
+    selectedSnippet: '',
+    uploadedFileText: '',
+    uploadedFileName: '',
+    redactionApprovedCaseId: ''
+  };
+
+  function nowIso() {
+    return new Date().toISOString();
+  }
+
+  function uid() {
+    return `c_${Math.random().toString(36).slice(2, 11)}`;
+  }
+
+  function getCases() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEYS.cases) || '[]');
+    } catch {
+      return [];
     }
-  ];
+  }
 
-  const requiredClauses = [
-    { key: 'party', label: '당사자 특정', patterns: [/갑\s*[,은는]/i, /을\s*[,은는]/i, /당사자/i] },
-    { key: 'scope', label: '업무/서비스 범위', patterns: [/업무\s*범위/i, /서비스\s*내용/i, /납품\s*항목/i] },
-    { key: 'payment', label: '대금 및 지급조건', patterns: [/대금/i, /지급\s*조건/i, /지급\s*기한/i] },
-    { key: 'term', label: '계약기간', patterns: [/계약\s*기간/i, /유효기간/i, /시작일/i] },
-    { key: 'termination', label: '해지 조항', patterns: [/해지/i, /해제/i, /종료/i] },
-    { key: 'liability', label: '책임 및 손해배상', patterns: [/손해배상/i, /책임/i] },
-    { key: 'confidentiality', label: '비밀유지', patterns: [/비밀유지/i, /기밀/i] },
-    { key: 'force_majeure', label: '불가항력', patterns: [/불가항력/i, /천재지변/i] },
-    { key: 'dispute', label: '준거법/분쟁해결', patterns: [/준거법/i, /분쟁/i, /관할\s*법원/i] }
-  ];
+  function saveCases(cases) {
+    localStorage.setItem(STORAGE_KEYS.cases, JSON.stringify(cases));
+  }
+
+  function getCurrentCaseId() {
+    return localStorage.getItem(STORAGE_KEYS.currentCase) || '';
+  }
+
+  function setCurrentCaseId(caseId) {
+    localStorage.setItem(STORAGE_KEYS.currentCase, caseId);
+  }
+
+  function getCaseById(caseId) {
+    return getCases().find((item) => item.id === caseId);
+  }
+
+  function updateCase(caseId, updater) {
+    const cases = getCases();
+    const next = cases.map((item) => (item.id === caseId ? updater(item) : item));
+    saveCases(next);
+    return next.find((item) => item.id === caseId);
+  }
+
+  function addAuditLog(targetCase, action, meta = {}) {
+    targetCase.auditLogs.push({
+      id: uid(),
+      userId: 'demo-user',
+      caseId: targetCase.id,
+      action,
+      meta,
+      ip: 'local-demo',
+      userAgent: navigator.userAgent,
+      createdAt: nowIso()
+    });
+  }
 
   function escapeHtml(text) {
-    return text
+    return String(text)
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
@@ -126,477 +149,720 @@ document.addEventListener('DOMContentLoaded', () => {
       .replaceAll("'", '&#39;');
   }
 
-  function normalizeText(text) {
-    return text.replace(/\r\n/g, '\n').trim();
-  }
-
-  function isImageFile(file) {
-    const name = file.name.toLowerCase();
-    return file.type.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp'].some((ext) => name.endsWith(ext));
-  }
-
-  async function fileToDataUrl(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했습니다.'));
-      reader.readAsDataURL(file);
-    });
-  }
-
-  function findEvidence(text, patterns) {
-    const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
-    for (const line of lines) {
-      for (const pattern of patterns) {
-        const reset = new RegExp(pattern.source, pattern.flags);
-        if (reset.test(line)) {
-          return line.length > 180 ? `${line.slice(0, 180)}...` : line;
+  function setViewBySession() {
+    const loggedIn = localStorage.getItem(STORAGE_KEYS.session) === 'ok';
+    els.loginView.classList.toggle('hidden', loggedIn);
+    els.appView.classList.toggle('hidden', !loggedIn);
+    if (loggedIn) {
+      renderCasesTable();
+      const current = getCurrentCaseId();
+      if (current) {
+        const c = getCaseById(current);
+        if (c?.report) {
+          renderReport(c);
+        } else if (c?.redactions?.length >= 0) {
+          renderRedaction(c);
         }
       }
     }
-    return '본문 내 키워드 패턴 탐지';
   }
 
-  function countMatches(text, patterns) {
-    let total = 0;
-    for (const pattern of patterns) {
-      const copy = new RegExp(pattern.source, pattern.flags);
-      const matched = text.match(copy);
-      total += matched ? matched.length : 0;
-    }
-    return total;
+  function setModuleVisibility(moduleType) {
+    els.moduleNoncovered.classList.toggle('hidden', moduleType !== 'noncovered');
+    els.moduleConsent.classList.toggle('hidden', moduleType !== 'consent');
+    els.moduleContract.classList.toggle('hidden', moduleType !== 'contract');
   }
 
-  function detectRisks(text) {
-    const found = [];
-    for (const rule of riskRules) {
-      const hits = countMatches(text, rule.patterns);
-      if (hits > 0) {
-        found.push({
-          title: rule.title,
-          severity: rule.severity,
-          description: rule.description,
-          suggestion: rule.suggestion,
-          evidence: findEvidence(text, rule.patterns),
-          hits,
-          points: Math.min(30, rule.points + (hits - 1) * 3)
-        });
-      }
-    }
-    return found.sort((a, b) => b.points - a.points);
-  }
-
-  function runChecklist(text) {
-    return requiredClauses.map((item) => ({
-      label: item.label,
-      present: item.patterns.some((pattern) => pattern.test(text))
-    }));
-  }
-
-  function calculateScore(risks, checks) {
-    const riskScore = risks.reduce((sum, item) => sum + item.points, 0);
-    const missingCount = checks.filter((item) => !item.present).length;
-    const missingPenalty = missingCount * 7;
-
-    const total = Math.min(100, Math.max(0, riskScore + missingPenalty));
-
-    let level = '낮음';
-    if (total >= 70) level = '높음';
-    else if (total >= 40) level = '중간';
-
-    return {
-      total,
-      level,
-      riskScore,
-      missingCount
-    };
-  }
-
-  function renderRiskItems(items) {
-    riskList.innerHTML = '';
-    if (items.length === 0) {
-      riskList.innerHTML = '<li class="result-item">탐지된 독소조항 후보가 없습니다. 다만 수동 검토는 반드시 진행하세요.</li>';
-      return;
-    }
-
-    items.forEach((item) => {
-      const li = document.createElement('li');
-      li.className = 'result-item';
-      li.innerHTML = `
-        <div class="result-head">
-          <span class="badge ${item.severity}">${item.severity === 'high' ? '높음' : item.severity === 'medium' ? '중간' : '낮음'}</span>
-          <span class="item-title">${escapeHtml(item.title)}</span>
-          <span class="item-desc">(+${item.points}점)</span>
-        </div>
-        <div class="item-desc">${escapeHtml(item.description)}</div>
-        <div class="item-desc"><strong>근거:</strong> ${escapeHtml(item.evidence)}</div>
-        <div class="item-desc"><strong>권장 수정:</strong> ${escapeHtml(item.suggestion)}</div>
-      `;
-      riskList.appendChild(li);
-    });
-  }
-
-  function renderChecklist(items) {
-    checklist.innerHTML = '';
-    items.forEach((item) => {
-      const li = document.createElement('li');
-      li.className = `result-item ${item.present ? 'present' : 'missing'}`;
-      li.innerHTML = `
-        <div class="item-title">${escapeHtml(item.label)}</div>
-        <div class="item-desc">${item.present ? '확인됨' : '누락 가능성 있음. 조항 추가/명확화를 권장합니다.'}</div>
-      `;
-      checklist.appendChild(li);
-    });
-  }
-
-  function renderScore(score) {
-    scoreValue.textContent = String(score.total);
-    scoreLabel.textContent = `${score.level} 리스크`;
-    scoreMeter.style.width = `${score.total}%`;
-    scoreSummary.textContent = `독소조항 점수 ${score.riskScore}점 + 필수조항 누락 ${score.missingCount}개`;
-  }
-
-  function runAnalysis(text) {
-    const risks = detectRisks(text);
-    const checks = runChecklist(text);
-    const score = calculateScore(risks, checks);
-
-    renderRiskItems(risks);
-    renderChecklist(checks);
-    renderScore(score);
-
-    latestAnalysis = {
-      analyzedAt: new Date().toLocaleString('ko-KR'),
-      score,
-      risks,
-      checks,
-      contractText: text,
-      aiText: aiResult.textContent
-    };
-
-    return latestAnalysis;
-  }
-
-  async function extractTextFromPdf(arrayBuffer) {
-    if (!pdfjsLib) {
-      throw new Error('PDF 파서를 불러오지 못했습니다.');
-    }
-
-    const doc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  async function extractPdfText(file) {
+    if (!window.pdfjsLib) return '';
+    const buffer = await file.arrayBuffer();
+    const loadingTask = window.pdfjsLib.getDocument({ data: buffer });
+    const pdf = await loadingTask.promise;
     const pages = [];
-
-    for (let pageNum = 1; pageNum <= doc.numPages; pageNum += 1) {
-      const page = await doc.getPage(pageNum);
+    for (let i = 1; i <= pdf.numPages; i += 1) {
+      const page = await pdf.getPage(i);
       const content = await page.getTextContent();
-      const lines = content.items.map((item) => item.str).join(' ');
-      pages.push(lines);
+      pages.push(content.items.map((x) => x.str).join(' '));
     }
-
     return pages.join('\n');
   }
 
-  async function extractTextFromDocx(arrayBuffer) {
-    if (!window.mammoth) {
-      throw new Error('DOCX 파서를 불러오지 못했습니다.');
-    }
-    const result = await window.mammoth.extractRawText({ arrayBuffer });
-    return result.value;
-  }
-
-  async function extractTextFromFile(file) {
+  async function readOptionalFile(file) {
+    if (!file) return { text: '', fileName: '' };
     const name = file.name.toLowerCase();
 
-    if (name.endsWith('.txt')) {
-      return file.text();
+    if (name.endsWith('.txt') || name.endsWith('.csv')) {
+      return { text: await file.text(), fileName: file.name };
     }
 
     if (name.endsWith('.pdf')) {
-      const buf = await file.arrayBuffer();
-      return extractTextFromPdf(buf);
+      try {
+        return { text: await extractPdfText(file), fileName: file.name };
+      } catch {
+        return { text: '', fileName: file.name };
+      }
     }
 
-    if (name.endsWith('.docx')) {
-      const buf = await file.arrayBuffer();
-      return extractTextFromDocx(buf);
-    }
-
-    throw new Error('지원하지 않는 파일 형식입니다. PDF, DOCX, TXT만 가능합니다.');
+    return { text: '', fileName: file.name };
   }
 
-  function buildReportHtml(data) {
-    const riskRows = data.risks.length
-      ? data.risks.map((risk, idx) => `<li><strong>${idx + 1}. ${escapeHtml(risk.title)}</strong> (${risk.severity}, +${risk.points})<br>${escapeHtml(risk.description)}<br>근거: ${escapeHtml(risk.evidence)}<br>권장 수정: ${escapeHtml(risk.suggestion)}</li>`).join('')
-      : '<li>탐지된 독소조항 후보 없음</li>';
-
-    const checklistRows = data.checks
-      .map((item, idx) => `<li>${idx + 1}. ${escapeHtml(item.label)}: ${item.present ? '확인됨' : '누락 가능성 있음'}</li>`)
-      .join('');
-
-    return `
-      <h1 style="margin:0 0 8px">Contract Sentinel 리포트</h1>
-      <p style="margin:0 0 14px">생성시각: ${escapeHtml(data.analyzedAt)}</p>
-      <h2 style="margin:12px 0 6px">1) 종합 점수</h2>
-      <p>총점: <strong>${data.score.total}</strong> / 100 (${escapeHtml(data.score.level)} 리스크)</p>
-      <p>세부: 독소조항 ${data.score.riskScore}점, 필수조항 누락 ${data.score.missingCount}개</p>
-      <h2 style="margin:12px 0 6px">2) 독소조항 후보</h2>
-      <ol style="padding-left:18px; line-height:1.5">${riskRows}</ol>
-      <h2 style="margin:12px 0 6px">3) 필수 체크 조항</h2>
-      <ol style="padding-left:18px; line-height:1.5">${checklistRows}</ol>
-      <h2 style="margin:12px 0 6px">4) AI 문맥 분석</h2>
-      <div style="white-space:pre-wrap; border:1px solid #ccc; padding:10px; border-radius:8px; line-height:1.5">${escapeHtml(data.aiText || 'AI 분석 미실행')}</div>
-      <p style="margin-top:16px; color:#555; font-size:12px">주의: 본 리포트는 자동화 보조 분석이며 법률 자문이 아닙니다.</p>
-    `;
+  function parseNoncoveredItems(raw) {
+    return raw
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [code = '', name = '', price = '', unit = '', count = ''] = line.split(',').map((x) => x.trim());
+        return { code, name, price: Number(price), unit, count: Number(count || 0) };
+      });
   }
 
-  async function callOpenAIContractReview(text) {
-    const apiKey = openaiKey.value.trim();
-    if (!apiKey) {
-      throw new Error('OpenAI API 키를 입력하세요.');
+  function buildCasePayload(moduleType) {
+    if (moduleType === 'noncovered') {
+      return {
+        year: Number(els.ncYear.value),
+        month: Number(els.ncMonth.value),
+        items: parseNoncoveredItems(els.ncItems.value)
+      };
     }
+    if (moduleType === 'consent') {
+      return {
+        procedureName: els.consentProcedure.value.trim(),
+        specialNote: els.consentNote.value.trim(),
+        costRange: els.consentCost.value.trim()
+      };
+    }
+    return {
+      contractText: els.contractText.value.trim()
+    };
+  }
 
-    const model = openaiModel.value;
+  function buildRawText(moduleType, payload, fileText) {
+    const lines = [];
+    if (moduleType === 'noncovered') {
+      lines.push(`기간: ${payload.year}-${payload.month}`);
+      payload.items.forEach((item, idx) => {
+        lines.push(`${idx + 1}. ${item.code} ${item.name} ${item.price} ${item.unit} count:${item.count || '-'}`);
+      });
+    }
+    if (moduleType === 'consent') {
+      lines.push(`시술명: ${payload.procedureName}`);
+      lines.push(`특이사항: ${payload.specialNote || '(none)'}`);
+      lines.push(`비용범위: ${payload.costRange || '(none)'}`);
+    }
+    if (moduleType === 'contract') {
+      lines.push(payload.contractText || '');
+    }
+    if (fileText) lines.push(fileText);
+    return lines.join('\n').trim();
+  }
 
-    const systemPrompt = [
-      '너는 기업 계약서 리스크 리뷰어다.',
-      '출력 형식:',
-      '1) 핵심 리스크 5개 이내',
-      '2) 협상 포인트 5개 이내',
-      '3) 문구 수정안(원문/수정문) 3개 이상',
-      '4) 최종 코멘트',
-      '한국어로 간결하고 실무적으로 작성'
-    ].join('\n');
+  function redactText(text) {
+    const rules = [
+      { kind: 'resident_id_like', regex: /\b\d{6}-?\d{7}\b/g, mask: () => '******-*******' },
+      { kind: 'phone', regex: /\b01[016789]-?\d{3,4}-?\d{4}\b/g, mask: () => '010-****-****' },
+      { kind: 'email', regex: /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, mask: () => '***@***.***' },
+      { kind: 'address_like', regex: /\b(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[^\n]{6,40}/g, mask: () => '[주소 마스킹]' }
+    ];
 
-    const response = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        input: [
-          {
-            role: 'system',
-            content: [{ type: 'input_text', text: systemPrompt }]
-          },
-          {
-            role: 'user',
-            content: [{ type: 'input_text', text: `다음 계약서를 리뷰해줘:\n\n${text}` }]
-          }
-        ]
-      })
+    const matches = [];
+    let sanitized = text;
+
+    rules.forEach((rule) => {
+      sanitized = sanitized.replace(rule.regex, (raw, offset) => {
+        const context = text.slice(Math.max(0, offset - 10), Math.min(text.length, offset + String(raw).length + 10));
+        const after = rule.mask(raw);
+        matches.push({ id: uid(), kind: rule.kind, before: raw, after, context });
+        return after;
+      });
     });
 
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`OpenAI API 오류: ${response.status} ${errText}`);
-    }
-
-    const data = await response.json();
-    return parseOpenAIText(data);
+    return { sanitized, matches };
   }
 
-  function parseOpenAIText(data) {
-    if (typeof data.output_text === 'string' && data.output_text.trim()) {
-      return data.output_text;
-    }
+  function severityToPoints(severity) {
+    if (severity === 'high') return 26;
+    if (severity === 'med') return 14;
+    return 7;
+  }
 
-    const parts = [];
-    if (Array.isArray(data.output)) {
-      data.output.forEach((item) => {
-        if (Array.isArray(item.content)) {
-          item.content.forEach((c) => {
-            if (c.type === 'output_text' && c.text) parts.push(c.text);
-          });
-        }
+  function analyzeNoncovered(targetCase) {
+    const issues = [];
+    const payload = targetCase.input.payload;
+    const items = payload.items || [];
+
+    const units = [...new Set(items.map((i) => i.unit).filter(Boolean))];
+    if (units.length > 1) {
+      issues.push({
+        severity: 'med',
+        title: '단위 혼재',
+        rationale: 'won / thousand_won이 혼재되어 제출 오류 위험이 있습니다.',
+        recommendedActions: ['단위를 한 가지로 통일하세요.'],
+        evidenceSnippets: [
+          { source: 'input', snippet: `사용 단위: ${units.join(', ')}` },
+          { source: 'playbook', snippet: playbooks.noncovered[0] }
+        ]
       });
     }
 
-    return parts.join('\n').trim() || 'AI 응답 텍스트를 찾지 못했습니다.';
-  }
-
-  async function callOpenAIContractReviewFromImage(imageDataUrl) {
-    const apiKey = openaiKey.value.trim();
-    if (!apiKey) {
-      throw new Error('이미지 분석에는 OpenAI API 키가 필요합니다.');
-    }
-
-    const model = openaiModel.value;
-    const systemPrompt = [
-      '너는 기업 계약서 리스크 리뷰어다.',
-      '이미지 내 계약서 텍스트를 읽어 문맥 기준으로 리스크를 분석하라.',
-      '출력 형식:',
-      '1) 핵심 리스크 5개 이내',
-      '2) 협상 포인트 5개 이내',
-      '3) 문구 수정안(원문/수정문) 3개 이상',
-      '4) 최종 코멘트',
-      '한국어로 간결하고 실무적으로 작성'
-    ].join('\n');
-
-    const response = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        input: [
-          {
-            role: 'system',
-            content: [{ type: 'input_text', text: systemPrompt }]
-          },
-          {
-            role: 'user',
-            content: [
-              { type: 'input_text', text: '첨부된 계약서 이미지를 분석해줘.' },
-              { type: 'input_image', image_url: imageDataUrl }
-            ]
-          }
+    const badPrice = items.filter((i) => Number(i.price) <= 0);
+    if (badPrice.length > 0) {
+      issues.push({
+        severity: 'high',
+        title: '가격 이상치(0 이하)',
+        rationale: '가격이 0 이하인 항목은 보고 전 정정이 필요합니다.',
+        recommendedActions: ['가격 0 이하 항목을 확인하고 수정하세요.'],
+        evidenceSnippets: [
+          { source: 'input', snippet: `${badPrice[0].code || '(code 없음)'} 가격=${badPrice[0].price}` },
+          { source: 'playbook', snippet: playbooks.noncovered[1] }
         ]
-      })
+      });
+    }
+
+    const missing = items.filter((i) => !i.code || !i.name);
+    if (missing.length > 0) {
+      issues.push({
+        severity: 'med',
+        title: '코드/명 누락 항목',
+        rationale: '필수 필드 누락 시 제출 반려 가능성이 있습니다.',
+        recommendedActions: ['누락된 code 또는 name을 채우세요.'],
+        evidenceSnippets: [
+          { source: 'input', snippet: JSON.stringify(missing[0]) },
+          { source: 'playbook', snippet: playbooks.noncovered[2] }
+        ]
+      });
+    }
+
+    if (!payload.year || !payload.month) {
+      issues.push({
+        severity: 'high',
+        title: '기간 누락',
+        rationale: '보고 기간 정보가 없으면 제출 문서 유효성이 떨어집니다.',
+        recommendedActions: ['year와 month를 필수로 입력하세요.'],
+        evidenceSnippets: [
+          { source: 'input', snippet: `year=${payload.year || 'null'}, month=${payload.month || 'null'}` },
+          { source: 'playbook', snippet: playbooks.noncovered[3] }
+        ]
+      });
+    }
+
+    const dup = new Set();
+    let duplicateKey = '';
+    items.forEach((i) => {
+      const key = `${i.code}-${i.name}`;
+      if (dup.has(key) && !duplicateKey) duplicateKey = key;
+      dup.add(key);
     });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`OpenAI API 오류: ${response.status} ${errText}`);
+    if (duplicateKey) {
+      issues.push({
+        severity: 'low',
+        title: '중복 항목 가능성',
+        rationale: '동일 코드/명칭 항목이 중복되면 집계 오류가 발생할 수 있습니다.',
+        recommendedActions: ['중복 항목을 병합하거나 count 기준을 명확히 하세요.'],
+        evidenceSnippets: [
+          { source: 'input', snippet: duplicateKey },
+          { source: 'playbook', snippet: playbooks.noncovered[4] }
+        ]
+      });
     }
 
-    const data = await response.json();
-    return parseOpenAIText(data);
-  }
-
-  analyzeBtn.addEventListener('click', () => {
-    const text = normalizeText(input.value);
-    if (!text) {
-      fileStatus.textContent = uploadedImage
-        ? '이미지 파일은 AI 문맥 분석에서만 처리됩니다. AI 문맥 분석 버튼을 사용하세요.'
-        : '계약서 본문을 입력한 뒤 분석하세요.';
-      return;
-    }
-    runAnalysis(text);
-    fileStatus.textContent = '분석 완료';
-  });
-
-  aiAnalyzeBtn.addEventListener('click', async () => {
-    const text = normalizeText(input.value);
-    if (!text && !uploadedImage) {
-      fileStatus.textContent = '계약서 본문 또는 이미지 파일을 준비한 뒤 AI 분석하세요.';
-      return;
-    }
-
-    aiAnalyzeBtn.disabled = true;
-    aiResult.textContent = 'AI가 문맥 리스크를 분석 중입니다...';
-
-    try {
-      const result = text
-        ? await callOpenAIContractReview(text)
-        : await callOpenAIContractReviewFromImage(uploadedImage.dataUrl);
-      aiResult.textContent = result;
-      fileStatus.textContent = 'AI 분석 완료';
-
-      if (latestAnalysis) {
-        latestAnalysis.aiText = result;
-      }
-    } catch (error) {
-      aiResult.textContent = `AI 분석 실패: ${error.message}`;
-      fileStatus.textContent = 'AI 분석 실패';
-    } finally {
-      aiAnalyzeBtn.disabled = false;
-    }
-  });
-
-  fileInput.addEventListener('change', async (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    fileStatus.textContent = `${file.name} 읽는 중...`;
-
-    try {
-      if (isImageFile(file)) {
-        uploadedImage = {
-          name: file.name,
-          dataUrl: await fileToDataUrl(file)
-        };
-        input.value = '';
-        fileStatus.textContent = `${file.name} 업로드 완료 (이미지). AI 문맥 분석 버튼을 사용하세요.`;
-        return;
-      }
-
-      const text = normalizeText(await extractTextFromFile(file));
-      uploadedImage = null;
-      input.value = text;
-      fileStatus.textContent = `${file.name} 업로드 완료 (${text.length.toLocaleString('ko-KR')}자)`;
-    } catch (error) {
-      fileStatus.textContent = `파일 처리 실패: ${error.message}`;
-    }
-  });
-
-  downloadReportBtn.addEventListener('click', async () => {
-    if (!latestAnalysis) {
-      const text = normalizeText(input.value);
-      if (!text) {
-        fileStatus.textContent = '먼저 계약서를 분석한 뒤 리포트를 내려받으세요.';
-        return;
-      }
-      runAnalysis(text);
-    }
-
-    const reportData = {
-      ...latestAnalysis,
-      aiText: aiResult.textContent
+    const outputs = {
+      submissionNotes: `제출 전 점검: ${targetCase.title} / 파일명 제안 ${targetCase.facilityType}_${payload.year}${String(payload.month).padStart(2, '0')}_noncovered_v1.csv`
     };
 
-    reportPrint.innerHTML = buildReportHtml(reportData);
+    return { issues, outputs };
+  }
+
+  function analyzeConsent(targetCase) {
+    const issues = [];
+    const payload = targetCase.input.payload;
+    const text = targetCase.input.sanitizedText;
+
+    const hasRisk = /위험|부작용|통증/.test(text);
+    const hasAlternative = /대안|다른 치료|대체/.test(text);
+    const hasAftercare = /사후|주의사항|관리/.test(text);
+
+    if (!(hasRisk && hasAlternative && hasAftercare)) {
+      issues.push({
+        severity: 'high',
+        title: '설명 섹션 누락 가능성',
+        rationale: '위험/대안/사후관리 중 누락 항목이 보입니다.',
+        recommendedActions: ['위험, 대안, 사후관리 항목을 각각 1문장 이상 추가하세요.'],
+        evidenceSnippets: [
+          { source: 'input', snippet: `risk:${hasRisk}, alternative:${hasAlternative}, aftercare:${hasAftercare}` },
+          { source: 'playbook', snippet: playbooks.consent[0] }
+        ]
+      });
+    }
+
+    if (/치조골|치근단|협측|설측|치주낭/.test(text)) {
+      issues.push({
+        severity: 'med',
+        title: '전문용어 과다 가능성',
+        rationale: '환자 안내에 난해한 전문어가 포함될 수 있습니다.',
+        recommendedActions: ['환자용 쉬운 말 설명을 별도 문단으로 추가하세요.'],
+        evidenceSnippets: [
+          { source: 'input', snippet: '치조골/치근단/치주낭 등 전문용어 감지' },
+          { source: 'playbook', snippet: playbooks.consent[1] }
+        ]
+      });
+    }
+
+    const outputs = {
+      patientExplanation: `${payload.procedureName || '시술'}은(는) 문제 부위를 치료하기 위한 절차이며, 예상 위험과 다른 치료 선택지, 시술 후 관리 방법을 설명받았습니다.`,
+      chartNarrative: `${payload.procedureName || '시술'} 관련 목적/주요 위험/대안/사후관리 설명 후 질의응답 진행, 환자 동의 확인함.`
+    };
+
+    return { issues, outputs };
+  }
+
+  function analyzeContract(targetCase) {
+    const issues = [];
+    const text = targetCase.input.sanitizedText;
+
+    const signals = [
+      { severity: 'med', title: '자동갱신 조항', pattern: /자동\s*갱신|통지\s*없으면\s*연장/, advice: '갱신 거절 통지기한을 명시하세요.' },
+      { severity: 'high', title: '과도한 위약금/손해배상', pattern: /위약금|위약벌|모든\s*손해|무제한\s*배상/, advice: '손해배상 상한과 예외를 분리하세요.' },
+      { severity: 'med', title: '불리한 관할 조항', pattern: /전속\s*관할|관할\s*법원/, advice: '중립적 관할 또는 상호 합의 관할을 제안하세요.' },
+      { severity: 'med', title: '데이터 소유권/재위탁', pattern: /데이터\s*소유|재위탁|사고\s*통지/, advice: '소유권, 재위탁 조건, 사고 통지 기한을 명확히 하세요.' }
+    ];
+
+    signals.forEach((signal, idx) => {
+      if (signal.pattern.test(text)) {
+        issues.push({
+          severity: signal.severity,
+          title: signal.title,
+          rationale: '계약 운영상 분쟁 리스크 신호가 감지되었습니다.',
+          recommendedActions: [signal.advice],
+          evidenceSnippets: [
+            { source: 'input', snippet: text.match(signal.pattern)?.[0] || signal.title },
+            { source: 'playbook', snippet: playbooks.contract[Math.min(idx, playbooks.contract.length - 1)] }
+          ]
+        });
+      }
+    });
+
+    const outputs = {
+      negotiationQuestions: [
+        '자동갱신 거절 통지기한을 30일 전으로 명시할 수 있나요?',
+        '위약금 상한을 최근 12개월 지급액으로 제한할 수 있나요?',
+        '사고 통지 기한을 24~72시간으로 구체화할 수 있나요?'
+      ],
+      alternativeClauses: [
+        '본 계약의 자동연장은 당사자 서면합의가 있는 경우에만 유효하다.',
+        '손해배상 총액은 최근 12개월간 실제 지급대금 총액을 초과하지 않는다.'
+      ]
+    };
+
+    return { issues, outputs };
+  }
+
+  function enforceReportSchema(report) {
+    if (!report || typeof report !== 'object') return false;
+    if (!report.summary || typeof report.summary.riskScore !== 'number' || typeof report.summary.issueCount !== 'number') return false;
+    if (!Array.isArray(report.issues) || !Array.isArray(report.checklist) || !report.outputs) return false;
+    return report.issues.every((issue) => ['high', 'med', 'low'].includes(issue.severity)
+      && typeof issue.title === 'string'
+      && typeof issue.rationale === 'string'
+      && Array.isArray(issue.recommendedActions)
+      && Array.isArray(issue.evidenceSnippets));
+  }
+
+  function createReport(targetCase) {
+    let analyzed;
+    if (targetCase.moduleType === 'noncovered') analyzed = analyzeNoncovered(targetCase);
+    if (targetCase.moduleType === 'consent') analyzed = analyzeConsent(targetCase);
+    if (targetCase.moduleType === 'contract') analyzed = analyzeContract(targetCase);
+
+    const issues = analyzed.issues;
+    const baseScore = issues.reduce((acc, issue) => acc + severityToPoints(issue.severity), 0);
+    const riskScore = Math.max(0, Math.min(100, baseScore));
+
+    const checklist = [
+      { title: '근거 스니펫 검토', done: false },
+      { title: '권장 조치 항목 담당자 지정', done: false },
+      { title: '내부 승인/수정 반영', done: false }
+    ];
+
+    const report = {
+      summary: {
+        riskScore,
+        issueCount: issues.length
+      },
+      issues,
+      checklist,
+      outputs: analyzed.outputs
+    };
+
+    if (!issues.some((issue) => issue.evidenceSnippets.some((ev) => ev.source === 'playbook'))) {
+      if (issues[0]) {
+        issues[0].evidenceSnippets.push({ source: 'playbook', snippet: '기본 playbook 규칙 기반 점검' });
+      }
+    }
+
+    if (!enforceReportSchema(report)) {
+      throw new Error('REPORT_SCHEMA_FAILED');
+    }
+
+    return report;
+  }
+
+  function renderPipeline(active) {
+    const map = { ingest: els.stepIngest, redact: els.stepRedact, analyze: els.stepAnalyze, report: els.stepReport };
+    Object.entries(map).forEach(([key, node]) => {
+      node.classList.toggle('active', key === active);
+      node.classList.toggle('done', ['ingest', 'redact', 'analyze', 'report'].indexOf(key) < ['ingest', 'redact', 'analyze', 'report'].indexOf(active));
+    });
+  }
+
+  function openPipeline() {
+    els.pipelineView.classList.remove('hidden');
+    renderPipeline('ingest');
+  }
+
+  function renderRedaction(targetCase) {
+    els.redactionView.classList.remove('hidden');
+    els.reportView.classList.add('hidden');
+    renderPipeline('redact');
+
+    if (!targetCase.redactions.length) {
+      els.redactionTbody.innerHTML = '<tr><td colspan="3">탐지된 마스킹 항목이 없습니다.</td></tr>';
+      return;
+    }
+
+    els.redactionTbody.innerHTML = targetCase.redactions.map((item) => `
+      <tr>
+        <td>${escapeHtml(item.kind)}</td>
+        <td>${escapeHtml(item.context)}</td>
+        <td>${escapeHtml(item.after)}</td>
+      </tr>
+    `).join('');
+  }
+
+  function severityStats(issues) {
+    const stats = { high: 0, med: 0, low: 0 };
+    issues.forEach((issue) => { stats[issue.severity] += 1; });
+    return stats;
+  }
+
+  function renderIssues(targetCase) {
+    els.tabIssues.innerHTML = targetCase.report.issues.map((issue) => `
+      <article class="issue-card ${issue.severity}">
+        <div class="issue-head">
+          <span class="badge ${issue.severity}">${issue.severity}</span>
+          <h4>${escapeHtml(issue.title)}</h4>
+        </div>
+        <p>${escapeHtml(issue.rationale)}</p>
+        <ul>${issue.recommendedActions.map((act) => `<li>${escapeHtml(act)}</li>`).join('')}</ul>
+        <div class="snippets">
+          ${issue.evidenceSnippets.map((ev) => `<button class="snippet-btn" data-snippet="${escapeHtml(ev.snippet)}">${ev.source}: ${escapeHtml(ev.snippet.slice(0, 28))}</button>`).join('')}
+        </div>
+      </article>
+    `).join('');
+
+    els.tabIssues.querySelectorAll('.snippet-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedSnippet = btn.dataset.snippet || '';
+        renderEvidencePreview(targetCase);
+      });
+    });
+  }
+
+  function renderChecklist(targetCase) {
+    els.tabChecklist.innerHTML = targetCase.report.checklist.map((item, idx) => `
+      <label class="check-row">
+        <input type="checkbox" data-idx="${idx}" ${item.done ? 'checked' : ''}>
+        <span>${escapeHtml(item.title)}</span>
+      </label>
+    `).join('');
+
+    els.tabChecklist.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        const index = Number(input.dataset.idx);
+        const nextDone = input.checked;
+        updateCase(targetCase.id, (current) => {
+          current.report.checklist[index].done = nextDone;
+          addAuditLog(current, 'report.checklist.update', { index, done: nextDone });
+          return current;
+        });
+        renderReport(getCaseById(targetCase.id));
+      });
+    });
+  }
+
+  function renderOutputs(targetCase) {
+    const o = targetCase.report.outputs;
+    const lines = [];
+    if (o.submissionNotes) lines.push(`<p><strong>submissionNotes</strong>: ${escapeHtml(o.submissionNotes)}</p>`);
+    if (o.patientExplanation) lines.push(`<p><strong>patientExplanation</strong>: ${escapeHtml(o.patientExplanation)}</p>`);
+    if (o.chartNarrative) lines.push(`<p><strong>chartNarrative</strong>: ${escapeHtml(o.chartNarrative)}</p>`);
+    if (o.negotiationQuestions) lines.push(`<p><strong>negotiationQuestions</strong></p><ul>${o.negotiationQuestions.map((q) => `<li>${escapeHtml(q)}</li>`).join('')}</ul>`);
+    if (o.alternativeClauses) lines.push(`<p><strong>alternativeClauses</strong></p><ul>${o.alternativeClauses.map((q) => `<li>${escapeHtml(q)}</li>`).join('')}</ul>`);
+    els.tabOutputs.innerHTML = lines.join('') || '<p>산출물이 없습니다.</p>';
+  }
+
+  function renderAudit(targetCase) {
+    els.tabAudit.innerHTML = targetCase.auditLogs.map((log) => `
+      <article class="audit-row">
+        <strong>${escapeHtml(log.action)}</strong>
+        <p>${new Date(log.createdAt).toLocaleString('ko-KR')}</p>
+      </article>
+    `).join('');
+  }
+
+  function renderEvidencePreview(targetCase) {
+    const text = targetCase.input.sanitizedText || '(empty)';
+    if (!state.selectedSnippet) {
+      els.evidencePreview.textContent = text;
+      return;
+    }
+    els.evidencePreview.textContent = text.replaceAll(state.selectedSnippet, `[[${state.selectedSnippet}]]`);
+  }
+
+  function renderReport(targetCase) {
+    els.reportView.classList.remove('hidden');
+    els.redactionView.classList.add('hidden');
+    renderPipeline('report');
+
+    const stats = severityStats(targetCase.report.issues);
+
+    els.riskScore.textContent = String(targetCase.report.summary.riskScore);
+    els.issueCount.textContent = String(targetCase.report.summary.issueCount);
+    els.severityStat.textContent = `high ${stats.high} / med ${stats.med} / low ${stats.low}`;
+
+    renderIssues(targetCase);
+    renderChecklist(targetCase);
+    renderOutputs(targetCase);
+    renderAudit(targetCase);
+    renderEvidencePreview(targetCase);
+
+    const hasChart = Boolean(targetCase.report.outputs.chartNarrative);
+    els.copyChartBtn.classList.toggle('hidden', !hasChart);
+
+    renderCasesTable();
+  }
+
+  function tabSwitch(tabName) {
+    document.querySelectorAll('.tab').forEach((tab) => {
+      tab.classList.toggle('active', tab.dataset.tab === tabName);
+    });
+    document.querySelectorAll('.tab-pane').forEach((pane) => {
+      pane.classList.toggle('hidden', pane.id !== `tab-${tabName}`);
+    });
+  }
+
+  function renderCasesTable() {
+    const cases = getCases().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    if (!cases.length) {
+      els.casesTbody.innerHTML = '<tr><td colspan="5">아직 케이스가 없습니다.</td></tr>';
+      return;
+    }
+
+    els.casesTbody.innerHTML = cases.map((item) => `
+      <tr>
+        <td>${new Date(item.createdAt).toLocaleString('ko-KR')}</td>
+        <td>${escapeHtml(item.moduleType)}</td>
+        <td>${item.report?.summary?.riskScore ?? '-'}</td>
+        <td>${escapeHtml(item.status)}</td>
+        <td><button class="open-btn ghost" data-id="${item.id}">열기</button></td>
+      </tr>
+    `).join('');
+
+    els.casesTbody.querySelectorAll('.open-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const c = getCaseById(btn.dataset.id);
+        if (!c) return;
+        setCurrentCaseId(c.id);
+        if (c.report) renderReport(c);
+        else renderRedaction(c);
+      });
+    });
+  }
+
+  async function createCase() {
+    const moduleType = els.moduleType.value;
+    const title = els.caseTitle.value.trim();
+    if (!title) {
+      els.formMsg.textContent = '케이스 제목은 필수입니다.';
+      return;
+    }
+
+    els.formMsg.textContent = '케이스 생성 중...';
+    const fileData = await readOptionalFile(els.uploadFile.files?.[0]);
+    state.uploadedFileText = fileData.text;
+    state.uploadedFileName = fileData.fileName;
+
+    const payload = buildCasePayload(moduleType);
+    const rawText = buildRawText(moduleType, payload, fileData.text);
+    const { sanitized, matches } = redactText(rawText);
+
+    const targetCase = {
+      id: uid(),
+      facilityType: els.facilityType.value,
+      moduleType,
+      title,
+      status: 'queued',
+      createdBy: 'demo-user',
+      createdAt: nowIso(),
+      input: {
+        rawText,
+        sanitizedText: sanitized,
+        payload,
+        uploadedFileName: fileData.fileName || null
+      },
+      redactions: matches,
+      report: null,
+      auditLogs: []
+    };
+
+    addAuditLog(targetCase, 'cases.create', { moduleType, uploadedFileName: fileData.fileName || null });
+
+    const cases = getCases();
+    cases.push(targetCase);
+    saveCases(cases);
+    setCurrentCaseId(targetCase.id);
+
+    openPipeline();
+    renderRedaction(targetCase);
+    state.redactionApprovedCaseId = '';
+
+    els.formMsg.textContent = `케이스 생성 완료: ${title}`;
+    renderCasesTable();
+  }
+
+  async function proceedAnalyze() {
+    const caseId = getCurrentCaseId();
+    const targetCase = getCaseById(caseId);
+    if (!targetCase) return;
+
+    state.redactionApprovedCaseId = caseId;
+    renderPipeline('analyze');
+    targetCase.status = 'processing';
+    addAuditLog(targetCase, 'cases.analyze.start');
+    saveCases(getCases().map((item) => (item.id === targetCase.id ? targetCase : item)));
 
     try {
-      await window.html2pdf()
-        .set({
-          margin: [10, 10, 10, 10],
-          filename: `contract-report-${Date.now()}.pdf`,
-          image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-        })
-        .from(reportPrint)
-        .save();
-
-      fileStatus.textContent = 'PDF 리포트 다운로드 완료';
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const report = createReport(targetCase);
+      targetCase.report = report;
+      targetCase.status = 'done';
+      addAuditLog(targetCase, 'cases.analyze.done', { issueCount: report.summary.issueCount, riskScore: report.summary.riskScore });
     } catch (error) {
-      fileStatus.textContent = `PDF 생성 실패: ${error.message}`;
+      targetCase.status = 'failed';
+      addAuditLog(targetCase, 'cases.analyze.failed', { reason: String(error) });
+      els.formMsg.textContent = '분석 실패: 스키마 오류';
     }
-  });
 
-  sampleBtn.addEventListener('click', () => {
-    input.value = [
-      '제1조(계약기간) 본 계약의 기간은 2026년 2월 16일부터 1년으로 한다.',
-      '제2조(업무범위) 을은 갑에게 월간 리포트 작성 및 데이터 분석 서비스를 제공한다.',
-      '제3조(대금) 을은 갑에게 월 500만원을 지급하며 지급기한은 매월 말일로 한다.',
-      '제4조(해지) 갑은 을의 동의 없이 언제든지 본 계약을 일방적으로 해지할 수 있다.',
-      '제5조(손해배상) 을은 본 계약과 관련하여 발생하는 모든 손해를 배상한다.',
-      '제6조(비밀유지) 을은 모든 정보를 예외 없이 영구적으로 비밀유지한다.',
-      '제7조(분쟁해결) 본 계약의 관할 법원은 서울중앙지방법원으로 한다.'
+    saveCases(getCases().map((item) => (item.id === targetCase.id ? targetCase : item)));
+    renderReport(targetCase);
+  }
+
+  function exportPrintableReport() {
+    const caseId = getCurrentCaseId();
+    const targetCase = getCaseById(caseId);
+    if (!targetCase?.report) return;
+
+    addAuditLog(targetCase, 'report.export.pdf');
+    saveCases(getCases().map((item) => (item.id === targetCase.id ? targetCase : item)));
+
+    const html = `
+      <html><head><title>MedDoc QA Report</title></head>
+      <body style="font-family:Arial,sans-serif;padding:20px;line-height:1.45;">
+        <h1>MedDoc QA Report</h1>
+        <p>Case: ${escapeHtml(targetCase.title)}</p>
+        <p>RiskScore: ${targetCase.report.summary.riskScore} / IssueCount: ${targetCase.report.summary.issueCount}</p>
+        ${targetCase.report.issues.map((issue) => `<h3>[${issue.severity}] ${escapeHtml(issue.title)}</h3><p>${escapeHtml(issue.rationale)}</p>`).join('')}
+        <hr><p>이 페이지에서 브라우저 Print를 사용해 PDF로 저장하세요.</p>
+      </body></html>
+    `;
+
+    const win = window.open('', '_blank');
+    if (!win) return;
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    win.print();
+  }
+
+  function copyChartNarrative() {
+    const caseId = getCurrentCaseId();
+    const targetCase = getCaseById(caseId);
+    const text = targetCase?.report?.outputs?.chartNarrative;
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    addAuditLog(targetCase, 'report.copy.chartNarrative');
+    saveCases(getCases().map((item) => (item.id === targetCase.id ? targetCase : item)));
+    alert('차트용 기록을 복사했습니다.');
+  }
+
+  function setSampleByModule() {
+    const moduleType = els.moduleType.value;
+
+    if (moduleType === 'noncovered') {
+      els.caseTitle.value = '2026-02 비급여 보고 사전점검';
+      els.ncYear.value = '2026';
+      els.ncMonth.value = '2';
+      els.ncItems.value = [
+        'NC001,스케일링,80000,won,12',
+        'NC001,스케일링,0,won,3',
+        'NC210,투명교정,350,thousand_won,1',
+        ',파노라마,20000,won,2'
+      ].join('\n');
+      return;
+    }
+
+    if (moduleType === 'consent') {
+      els.caseTitle.value = '임플란트 설명기록 QA';
+      els.consentProcedure.value = '임플란트 식립';
+      els.consentNote.value = '치조골 상태 관련 설명 필요';
+      els.consentCost.value = '250만원~320만원';
+      return;
+    }
+
+    els.caseTitle.value = '장비 유지보수 계약 체크';
+    els.contractText.value = [
+      '본 계약은 자동 갱신되며 해지 통보가 없으면 1년 연장된다.',
+      '을은 본 계약과 관련한 모든 손해를 배상한다.',
+      '관할 법원은 갑의 본점 소재지 법원으로 한다.',
+      '데이터 처리 사고 통지는 가능한 한 신속히 한다.'
     ].join('\n');
-    fileStatus.textContent = '샘플 데이터가 입력되었습니다.';
-  });
+  }
 
-  clearBtn.addEventListener('click', () => {
-    input.value = '';
-    fileInput.value = '';
-    uploadedImage = null;
-    latestAnalysis = null;
+  function initEvents() {
+    els.loginBtn.addEventListener('click', () => {
+      if (els.demoPassword.value.trim() !== DEMO_PASSWORD) {
+        els.loginMsg.textContent = '비밀번호가 올바르지 않습니다.';
+        return;
+      }
+      localStorage.setItem(STORAGE_KEYS.session, 'ok');
+      els.loginMsg.textContent = '로그인 성공';
+      setViewBySession();
+    });
 
-    riskList.innerHTML = '';
-    checklist.innerHTML = '';
-    aiResult.textContent = 'AI 분석을 실행하면 조항 간 충돌, 협상 포인트, 수정 제안이 표시됩니다.';
+    els.logoutBtn.addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_KEYS.session);
+      localStorage.removeItem(STORAGE_KEYS.currentCase);
+      location.reload();
+    });
 
-    scoreValue.textContent = '0';
-    scoreLabel.textContent = '대기';
-    scoreMeter.style.width = '0%';
-    scoreSummary.textContent = '계약서를 분석하면 점수가 표시됩니다.';
+    els.moduleType.addEventListener('change', () => {
+      setModuleVisibility(els.moduleType.value);
+    });
 
-    fileStatus.textContent = '초기화 완료';
-  });
-});
+    els.createCaseBtn.addEventListener('click', createCase);
+    els.proceedBtn.addEventListener('click', proceedAnalyze);
+    els.exportBtn.addEventListener('click', exportPrintableReport);
+    els.copyChartBtn.addEventListener('click', copyChartNarrative);
+    els.sampleBtn.addEventListener('click', setSampleByModule);
+    els.refreshBtn.addEventListener('click', renderCasesTable);
+
+    document.querySelectorAll('.tab').forEach((tab) => {
+      tab.addEventListener('click', () => tabSwitch(tab.dataset.tab));
+    });
+  }
+
+  initEvents();
+  setModuleVisibility(els.moduleType.value);
+  setViewBySession();
+})();
