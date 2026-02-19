@@ -1,0 +1,94 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum FacilityType {
+  dental_clinic
+  clinic
+  hospital
+}
+
+enum ModuleType {
+  noncovered
+  consent
+  contract
+}
+
+enum CaseStatus {
+  queued
+  processing
+  done
+  failed
+}
+
+model User {
+  id        String     @id @default(cuid())
+  name      String
+  createdAt DateTime   @default(now())
+  cases     Case[]
+  auditLogs AuditLog[]
+}
+
+model Case {
+  id           String      @id @default(cuid())
+  facilityType FacilityType
+  moduleType   ModuleType
+  title        String
+  status       CaseStatus   @default(queued)
+  createdAt    DateTime     @default(now())
+  createdBy    String
+  user         User         @relation(fields: [createdBy], references: [id])
+  caseInput    CaseInput?
+  redactions   Redaction[]
+  report       Report?
+  auditLogs    AuditLog[]
+}
+
+model CaseInput {
+  id          String   @id @default(cuid())
+  caseId      String   @unique
+  case        Case     @relation(fields: [caseId], references: [id])
+  rawText     String?
+  jsonPayload Json?
+  createdAt   DateTime @default(now())
+}
+
+model Redaction {
+  id        String   @id @default(cuid())
+  caseId    String
+  case      Case     @relation(fields: [caseId], references: [id])
+  kind      String
+  before    String
+  after     String
+  context   String?
+  createdAt DateTime @default(now())
+}
+
+model Report {
+  id         String   @id @default(cuid())
+  caseId     String   @unique
+  case       Case     @relation(fields: [caseId], references: [id])
+  riskScore  Int
+  issueCount Int
+  reportJson Json
+  createdAt  DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  caseId    String?
+  action    String
+  metaJson  Json?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+  case Case? @relation(fields: [caseId], references: [id])
+}

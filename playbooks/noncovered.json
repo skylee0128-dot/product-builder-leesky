@@ -1,0 +1,12 @@
+{
+  "module": "noncovered",
+  "title": "비급여 보고 QA Playbook",
+  "rules": [
+    "기간(year, month) 누락 여부를 점검한다.",
+    "단위(won, thousand_won) 혼재 여부를 점검한다.",
+    "가격(price)이 0 이하인 항목을 탐지한다.",
+    "code 또는 name 누락 항목을 탐지한다.",
+    "동일 code/name 중복 항목을 탐지한다.",
+    "제출 파일명 표준화 규칙을 제안한다."
+  ]
+}
