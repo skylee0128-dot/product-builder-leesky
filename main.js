@@ -28,6 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const reportPrint = document.getElementById('report-print');
 
   let latestAnalysis = null;
+  let uploadedImage = null;
 
   const riskRules = [
     {
@@ -127,6 +128,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function normalizeText(text) {
     return text.replace(/\r\n/g, '\n').trim();
+  }
+
+  function isImageFile(file) {
+    const name = file.name.toLowerCase();
+    return file.type.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp'].some((ext) => name.endsWith(ext));
+  }
+
+  async function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했습니다.'));
+      reader.readAsDataURL(file);
+    });
   }
 
   function findEvidence(text, patterns) {
@@ -379,7 +394,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const data = await response.json();
+    return parseOpenAIText(data);
+  }
 
+  function parseOpenAIText(data) {
     if (typeof data.output_text === 'string' && data.output_text.trim()) {
       return data.output_text;
     }
@@ -398,10 +416,64 @@ document.addEventListener('DOMContentLoaded', () => {
     return parts.join('\n').trim() || 'AI 응답 텍스트를 찾지 못했습니다.';
   }
 
+  async function callOpenAIContractReviewFromImage(imageDataUrl) {
+    const apiKey = openaiKey.value.trim();
+    if (!apiKey) {
+      throw new Error('이미지 분석에는 OpenAI API 키가 필요합니다.');
+    }
+
+    const model = openaiModel.value;
+    const systemPrompt = [
+      '너는 기업 계약서 리스크 리뷰어다.',
+      '이미지 내 계약서 텍스트를 읽어 문맥 기준으로 리스크를 분석하라.',
+      '출력 형식:',
+      '1) 핵심 리스크 5개 이내',
+      '2) 협상 포인트 5개 이내',
+      '3) 문구 수정안(원문/수정문) 3개 이상',
+      '4) 최종 코멘트',
+      '한국어로 간결하고 실무적으로 작성'
+    ].join('\n');
+
+    const response = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        input: [
+          {
+            role: 'system',
+            content: [{ type: 'input_text', text: systemPrompt }]
+          },
+          {
+            role: 'user',
+            content: [
+              { type: 'input_text', text: '첨부된 계약서 이미지를 분석해줘.' },
+              { type: 'input_image', image_url: imageDataUrl }
+            ]
+          }
+        ]
+      })
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`OpenAI API 오류: ${response.status} ${errText}`);
+    }
+
+    const data = await response.json();
+    return parseOpenAIText(data);
+  }
+
   analyzeBtn.addEventListener('click', () => {
     const text = normalizeText(input.value);
     if (!text) {
-      fileStatus.textContent = '계약서 본문을 입력한 뒤 분석하세요.';
+      fileStatus.textContent = uploadedImage
+        ? '이미지 파일은 AI 문맥 분석에서만 처리됩니다. AI 문맥 분석 버튼을 사용하세요.'
+        : '계약서 본문을 입력한 뒤 분석하세요.';
       return;
     }
     runAnalysis(text);
@@ -410,8 +482,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   aiAnalyzeBtn.addEventListener('click', async () => {
     const text = normalizeText(input.value);
-    if (!text) {
-      fileStatus.textContent = '계약서 본문을 입력한 뒤 AI 분석하세요.';
+    if (!text && !uploadedImage) {
+      fileStatus.textContent = '계약서 본문 또는 이미지 파일을 준비한 뒤 AI 분석하세요.';
       return;
     }
 
@@ -419,7 +491,9 @@ document.addEventListener('DOMContentLoaded', () => {
     aiResult.textContent = 'AI가 문맥 리스크를 분석 중입니다...';
 
     try {
-      const result = await callOpenAIContractReview(text);
+      const result = text
+        ? await callOpenAIContractReview(text)
+        : await callOpenAIContractReviewFromImage(uploadedImage.dataUrl);
       aiResult.textContent = result;
       fileStatus.textContent = 'AI 분석 완료';
 
@@ -441,7 +515,18 @@ document.addEventListener('DOMContentLoaded', () => {
     fileStatus.textContent = `${file.name} 읽는 중...`;
 
     try {
+      if (isImageFile(file)) {
+        uploadedImage = {
+          name: file.name,
+          dataUrl: await fileToDataUrl(file)
+        };
+        input.value = '';
+        fileStatus.textContent = `${file.name} 업로드 완료 (이미지). AI 문맥 분석 버튼을 사용하세요.`;
+        return;
+      }
+
       const text = normalizeText(await extractTextFromFile(file));
+      uploadedImage = null;
       input.value = text;
       fileStatus.textContent = `${file.name} 업로드 완료 (${text.length.toLocaleString('ko-KR')}자)`;
     } catch (error) {
@@ -500,6 +585,7 @@ document.addEventListener('DOMContentLoaded', () => {
   clearBtn.addEventListener('click', () => {
     input.value = '';
     fileInput.value = '';
+    uploadedImage = null;
     latestAnalysis = null;
 
     riskList.innerHTML = '';
