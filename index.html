@@ -3,195 +3,232 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MedDoc QA MVP</title>
+  <title>MedDoc QA (Static MVP)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.js"></script>
+  <style>
+    #app {
+      min-height: 20px;
+    }
+
+    .page-shell {
+      max-width: 1120px;
+      margin: 24px auto;
+      padding: 0 16px 24px;
+    }
+
+    .module-grid {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin-bottom: 14px;
+    }
+
+    .module-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .module-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .module-link {
+      text-align: left;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      background: #fff;
+      cursor: pointer;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: auto;
+      width: max-content;
+      min-width: 120px;
+      background: var(--brand);
+      color: #fff;
+      border-color: transparent;
+    }
+
+    .home-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .module-shell {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      align-items: start;
+    }
+
+    .home-link-btn {
+      margin-bottom: 8px;
+    }
+
+    .privacy-note {
+      border: 1px solid #ffd0a9;
+      background: #fff4e8;
+      border-radius: 12px;
+      padding: 10px;
+      color: #834500;
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+
+    .pipeline .step {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      text-align: center;
+      color: var(--muted);
+      background: #fff;
+      padding: 8px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .pipeline .step.active {
+      border-color: #2f61bd;
+      background: #eaf0ff;
+      color: #1b4599;
+      font-weight: 700;
+    }
+
+    .pipeline .step.done {
+      border-color: #14a06d;
+      color: #0f6d52;
+    }
+
+    .status-line {
+      margin: 0 0 10px;
+      color: var(--muted);
+      min-height: 20px;
+    }
+
+    .result-view {
+      border: 1px dashed #bfd0f4;
+      border-radius: 12px;
+      padding: 10px;
+      background: #fff;
+    }
+
+    .result-view > section {
+      margin-bottom: 10px;
+    }
+
+    .evidence-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 6px 0;
+    }
+
+    .evidence-list button {
+      font-size: 12px;
+      background: #edf3ff;
+      border: 1px solid #c6d4f7;
+      color: #223355;
+      border-radius: 999px;
+      padding: 5px 8px;
+    }
+
+    .snippet-area {
+      border: 1px solid #eef3fb;
+      border-radius: 10px;
+      background: #f8fafe;
+      padding: 10px;
+      white-space: pre-wrap;
+      max-height: 260px;
+      overflow: auto;
+      font-size: 12px;
+    }
+
+    .snippet-highlight {
+      background: #ffe58a;
+      font-weight: 700;
+      padding: 0 2px;
+      border-radius: 4px;
+    }
+
+    .module-table {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #fff;
+    }
+
+    .module-table th,
+    .module-table td {
+      border-top: 1px solid #edf1f8;
+      padding: 6px;
+      font-size: 12px;
+      vertical-align: top;
+    }
+
+    .spinner {
+      width: 12px;
+      height: 12px;
+      border: 2px solid #d6e0ff;
+      border-top-color: var(--brand);
+      border-radius: 50%;
+      display: inline-block;
+      animation: spin .8s linear infinite;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @media (max-width: 960px) {
+      .module-grid,
+      .module-shell {
+        grid-template-columns: 1fr;
+      }
+
+      .pipeline {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+  </style>
 </head>
 <body>
   <div class="bg-glow glow-a"></div>
   <div class="bg-glow glow-b"></div>
 
-  <main class="shell">
+  <main class="page-shell">
     <header class="hero card">
       <p class="eyebrow">MEDICAL DOCUMENT RISK QA</p>
-      <h1>MedDoc QA (Static MVP)</h1>
-      <p>법률 자문이 아닌 사전 점검 도구입니다. 실제 환자정보 대신 synthetic 데이터만 사용하세요.</p>
+      <h1>MedDoc QA</h1>
+      <p>법률 자문이 아닌 사전 점검 중심 도구입니다. 실제 환자정보는 입력하지 마세요.</p>
     </header>
 
-    <section id="login-view" class="card">
-      <h2>Demo Login</h2>
-      <div class="row">
-        <label for="demo-password">비밀번호</label>
-        <input id="demo-password" type="password" placeholder="demo1234">
-      </div>
-      <div class="toolbar">
-        <button id="login-btn">로그인</button>
-      </div>
-      <p id="login-msg" class="muted">해커톤 데모용 간단 로그인입니다.</p>
-    </section>
-
-    <section id="app-view" class="hidden">
-      <section class="card dashboard-head">
-        <h2>Dashboard</h2>
-        <div class="module-cards">
-          <article>
-            <h3>A. 비급여 보고 QA</h3>
-            <p>단위 혼재, 가격 이상치, 누락/중복 항목 점검</p>
-          </article>
-          <article>
-            <h3>B. 동의서/설명기록 QA</h3>
-            <p>위험/대안/사후관리 누락 신호 + 설명기록 초안</p>
-          </article>
-          <article>
-            <h3>C. 계약서 체크</h3>
-            <p>키워드 기반 위험 신호 + 협상 질문/대체문구 초안</p>
-          </article>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="title-row">
-          <h2>새 케이스 만들기</h2>
-          <button id="sample-btn" class="ghost">샘플 입력</button>
-        </div>
-
-        <div class="grid-3">
-          <div class="row">
-            <label for="facility-type">기관 유형</label>
-            <select id="facility-type">
-              <option value="dental_clinic">dental_clinic</option>
-              <option value="clinic">clinic</option>
-              <option value="hospital">hospital</option>
-            </select>
-          </div>
-          <div class="row">
-            <label for="module-type">모듈 유형</label>
-            <select id="module-type">
-              <option value="noncovered">noncovered</option>
-              <option value="consent">consent</option>
-              <option value="contract">contract</option>
-            </select>
-          </div>
-          <div class="row">
-            <label for="case-title">케이스 제목</label>
-            <input id="case-title" type="text" placeholder="2026-02 비급여 점검">
-          </div>
-        </div>
-
-        <section id="module-noncovered" class="module-block">
-          <h3>noncovered 입력</h3>
-          <div class="grid-2">
-            <div class="row"><label for="nc-year">year</label><input id="nc-year" type="number" value="2026"></div>
-            <div class="row"><label for="nc-month">month</label><input id="nc-month" type="number" value="2"></div>
-          </div>
-          <div class="row">
-            <label for="nc-items">항목(한 줄당 code,name,price,unit(won|thousand_won),count)</label>
-            <textarea id="nc-items" rows="6" placeholder="NC001,스케일링,80000,won,12"></textarea>
-          </div>
-        </section>
-
-        <section id="module-consent" class="module-block hidden">
-          <h3>consent 입력</h3>
-          <div class="row"><label for="consent-procedure">진단/시술명</label><input id="consent-procedure" type="text"></div>
-          <div class="row"><label for="consent-note">환자특이사항(선택)</label><textarea id="consent-note" rows="3"></textarea></div>
-          <p class="warn">민감정보(실명/주민번호/연락처)는 입력하지 마세요.</p>
-          <div class="row"><label for="consent-cost">비용 범위(선택)</label><input id="consent-cost" type="text"></div>
-        </section>
-
-        <section id="module-contract" class="module-block hidden">
-          <h3>contract 입력</h3>
-          <div class="row">
-            <label for="contract-text">계약서 본문</label>
-            <textarea id="contract-text" rows="8" placeholder="계약서 본문을 붙여넣으세요"></textarea>
-          </div>
-        </section>
-
-        <div class="row">
-          <label for="upload-file">업로드 파일(선택: txt/csv/pdf)</label>
-          <input id="upload-file" type="file" accept=".txt,.csv,.pdf,.xlsx,.xls">
-        </div>
-
-        <div class="toolbar">
-          <button id="create-case-btn">케이스 생성</button>
-          <button id="logout-btn" class="ghost">로그아웃</button>
-        </div>
-        <p id="form-msg" class="muted"></p>
-      </section>
-
-      <section id="pipeline-view" class="card hidden">
-        <h2>Pipeline</h2>
-        <div class="steps">
-          <div id="step-ingest" class="step active">ingest</div>
-          <div id="step-redact" class="step">redact</div>
-          <div id="step-analyze" class="step">analyze</div>
-          <div id="step-report" class="step">report</div>
-        </div>
-      </section>
-
-      <section id="redaction-view" class="card hidden">
-        <h2>Redaction Preview</h2>
-        <div class="title-row">
-          <p class="muted">마스킹 결과를 확인하고 진행하세요.</p>
-          <button id="proceed-btn">이대로 진행</button>
-        </div>
-        <table>
-          <thead>
-            <tr><th>kind</th><th>원문 일부(앞뒤 10자)</th><th>마스킹 결과</th></tr>
-          </thead>
-          <tbody id="redaction-tbody"></tbody>
-        </table>
-      </section>
-
-      <section id="report-view" class="card hidden">
-        <div class="title-row">
-          <h2>Report Viewer</h2>
-          <div class="toolbar compact">
-            <button id="export-btn" class="secondary">PDF로 내보내기</button>
-            <button id="copy-chart-btn" class="secondary hidden">차트용 기록 복사</button>
-          </div>
-        </div>
-
-        <div class="score-grid">
-          <article><p>riskScore</p><strong id="risk-score">0</strong></article>
-          <article><p>issueCount</p><strong id="issue-count">0</strong></article>
-          <article><p>severity</p><strong id="severity-stat">high 0 / med 0 / low 0</strong></article>
-        </div>
-
-        <div class="tabs">
-          <button class="tab active" data-tab="issues">Issues</button>
-          <button class="tab" data-tab="checklist">Checklist</button>
-          <button class="tab" data-tab="outputs">Outputs</button>
-          <button class="tab" data-tab="audit">Audit</button>
-        </div>
-
-        <section id="tab-issues" class="tab-pane"></section>
-        <section id="tab-checklist" class="tab-pane hidden"></section>
-        <section id="tab-outputs" class="tab-pane hidden"></section>
-        <section id="tab-audit" class="tab-pane hidden"></section>
-
-        <section class="evidence-box">
-          <h3>Evidence Highlighter</h3>
-          <p class="muted">스니펫을 클릭하면 아래 텍스트에서 강조됩니다.</p>
-          <pre id="evidence-preview"></pre>
-        </section>
-      </section>
-
-      <section class="card">
-        <div class="title-row">
-          <h2>최근 케이스</h2>
-          <button id="refresh-btn" class="ghost">새로고침</button>
-        </div>
-        <table>
-          <thead>
-            <tr><th>생성일</th><th>모듈</th><th>리스크점수</th><th>상태</th><th>열기</th></tr>
-          </thead>
-          <tbody id="cases-tbody"></tbody>
-        </table>
-      </section>
-    </section>
+    <div id="app"></div>
   </main>
 
   <script src="main.js"></script>
